@@ -1,8 +1,14 @@
 import { Module } from '@nestjs/common';
+import {
+  AuthenticationModule,
+  type Duration,
+} from '@nestjs/authentication';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { JwtBearerAuthProvider } from './auth/jwt-bearer-auth.provider.js';
+import { UsersModule } from './users/users.module.js';
 
 @Module({
   imports: [
@@ -12,6 +18,7 @@ import { AppService } from './app.service.js';
         const port = Number(config.DB_PORT);
         const appPort = Number(config.PORT ?? 3000);
 
+        //validar que haya un puerto valido para la base de datos y para la app
         if (!Number.isInteger(port) || port < 1 || port > 65535) {
           throw new Error('DB_PORT must be a valid TCP port');
         }
@@ -19,14 +26,52 @@ import { AppService } from './app.service.js';
           throw new Error('PORT must be a valid TCP port');
         }
 
+        //validar que esté definida la conexión a base de datos, si no no arrancar la app
         for (const key of ['DB_HOST', 'DB_USERNAME', 'DB_PASSWORD', 'DB_NAME']) {
           if (typeof config[key] !== 'string' || config[key].length === 0) {
             throw new Error(`${key} is required`);
           }
         }
 
-        return { ...config, PORT: appPort, DB_PORT: port };
+        const jwtSecret = config.JWT_SECRET;
+        //si no se define un jwt o tiene menos de 32 bytes, no arranca la app
+        if (
+          typeof jwtSecret !== 'string' ||
+          Buffer.byteLength(jwtSecret, 'utf8') < 32
+        ) {
+          throw new Error('JWT_SECRET must be at least 32 bytes');
+        }
+
+        //validar que esté definido el time to live del access token y que tenga el formato correcto
+        const accessTokenTtl = config.JWT_ACCESS_TOKEN_TTL ?? '15m';
+        if (
+          typeof accessTokenTtl !== 'string' ||
+          !/^\d+(ms|s|m|h|d|w)$/.test(accessTokenTtl)
+        ) {
+          throw new Error(
+            'JWT_ACCESS_TOKEN_TTL must be a duration such as 15m, 1h, or 1d',
+          );
+        }
+
+        return {
+          ...config,
+          PORT: appPort,
+          DB_PORT: port,
+          JWT_ACCESS_TOKEN_TTL: accessTokenTtl,
+        };
       },
+    }),
+    AuthenticationModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        accessToken: {
+          key: config.getOrThrow<string>('JWT_SECRET'),
+          issuer: 'nest-challenge',
+          audience: 'nest-challenge-api',
+          ttl: config.getOrThrow<Duration>('JWT_ACCESS_TOKEN_TTL'),
+        },
+        refreshToken: false,
+      }),
     }),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
@@ -39,10 +84,14 @@ import { AppService } from './app.service.js';
         database: config.getOrThrow<string>('DB_NAME'),
         autoLoadEntities: true,
         synchronize: false,
+        migrations: ['dist/database/migrations/*.js'],
+        migrationsTableName: 'migrations',
+        migrationsRun: false,
       }),
     }),
+    UsersModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [AppService, JwtBearerAuthProvider],
 })
 export class AppModule {}
