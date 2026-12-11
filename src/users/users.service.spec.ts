@@ -1,5 +1,7 @@
 import { UsersService } from './users.service.js';
 import { User } from './user.entity.js';
+import { UserRole } from './user-role.enum.js';
+import { ConflictException } from '@nestjs/common';
 
 describe('UsersService', () => {
   let service: UsersService;
@@ -50,7 +52,25 @@ describe('UsersService', () => {
       id: expect.stringMatching(/^[0-9a-f-]{36}$/),
       email: 'person@example.com',
       passwordHash: 'password-hash',
+      role: UserRole.REGULAR,
     });
     expect(repository.save).toHaveBeenCalled();
+  });
+
+  it('maps a duplicate email constraint to a conflict', async () => {
+    repository.create.mockImplementation((data) => data);
+    repository.save.mockRejectedValue({
+      driverError: { code: '23505', constraint: 'UQ_users_email' },
+    });
+
+    const error = await service
+      .create('person@example.com', 'password-hash')
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ConflictException);
+    expect((error as ConflictException).getResponse()).toMatchObject({
+      statusCode: 409,
+      errorCode: 'email_already_registered',
+    });
   });
 });

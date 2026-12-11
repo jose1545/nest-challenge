@@ -23,7 +23,7 @@ export default new DataSource({
   username: requiredEnv('DB_USERNAME'),
   password: requiredEnv('DB_PASSWORD'),
   database: requiredEnv('DB_NAME'),
-  entities: ['dist/users/*.entity.js'],
+  entities: ['dist/**/*.entity.js'],
   migrations: ['dist/database/migrations/*.js'],
   migrationsTableName: 'migrations',
   synchronize: false,

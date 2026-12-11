@@ -3,12 +3,16 @@ import {
   AuthenticationModule,
   type Duration,
 } from '@nestjs/authentication';
+import { AuthorizationModule } from '@nestjs/authorization';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { JwtBearerAuthProvider } from './auth/jwt-bearer-auth.provider.js';
+import { AuthModule } from './auth/auth.module.js';
 import { UsersModule } from './users/users.module.js';
+import { MoviesModule } from './movies/movies.module.js';
 
 @Module({
   imports: [
@@ -73,6 +77,8 @@ import { UsersModule } from './users/users.module.js';
         refreshToken: false,
       }),
     }),
+    AuthorizationModule.forRoot(),
+    ScheduleModule.forRoot(),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
@@ -90,6 +96,8 @@ import { UsersModule } from './users/users.module.js';
       }),
     }),
     UsersModule,
+    AuthModule,
+    MoviesModule,
   ],
   controllers: [AppController],
   providers: [AppService, JwtBearerAuthProvider],

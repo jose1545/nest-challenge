@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { API_ERROR_CODES } from '../errors/api-error-codes.js';
 import { User } from './user.entity.js';
+import { UserRole } from './user-role.enum.js';
 
 @Injectable()
 export class UsersService {
@@ -11,22 +13,21 @@ export class UsersService {
   ) {}
 
   /**
-  * Encuentra un user por id.
-  *
-  * @param id - El id del usuario.
-  * @returns El user solicitado.
-  */
+   * Busca un usuario por su identificador.
+   *
+   * @param id - UUID del usuario.
+   * @returns El usuario encontrado o `null` si no existe o está eliminado.
+   */
   findById(id: string): Promise<User | null> {
     return this.users.findOneBy({ id });
   }
 
-  
   /**
-   * Encuentra un user por email.
-   * 
-   * @param email - El email del user
-   * @returns El user solicitado
-  */
+   * Busca por email normalizado e incluye el hash para validar credenciales.
+   *
+   * @param email - Email que se normalizará antes de consultar.
+   * @returns El usuario encontrado o `null` si no existe o está eliminado.
+   */
   findByEmail(email: string): Promise<User | null> {
     return this.users
       .createQueryBuilder('user')
@@ -34,19 +35,38 @@ export class UsersService {
       .where('user.email = :email', { email: email.trim().toLowerCase() })
       .getOne();
   }
+
   /**
-   * Crea un nuevo user.
-   * 
-   * @param email - El email del user
-   * @param passwordHash - El hash de la contraseña del user
-   * @returns El user creado
+   * Crea una cuenta con rol regular y persiste el hash recibido.
+   *
+   * @param email - Email de la cuenta; se guarda normalizado.
+   * @param passwordHash - Hash de contraseña calculado por el servicio de autenticación.
+   * @returns La entidad de usuario creada.
+   * @throws ConflictException Si el email ya está registrado.
    */
   create(email: string, passwordHash: string): Promise<User> {
     const user = this.users.create({
       id: randomUUID(),
       email: email.trim().toLowerCase(),
       passwordHash,
+      role: UserRole.REGULAR,
     });
-    return this.users.save(user);
+    return this.users.save(user).catch((error: unknown) => {
+      const driverError =
+        typeof error === 'object' && error !== null && 'driverError' in error
+          ? (error as { driverError?: { code?: string; constraint?: string } })
+              .driverError
+          : undefined;
+
+      if (
+        driverError?.code === '23505' &&
+        driverError.constraint === 'UQ_users_email'
+      ) {
+        throw new ConflictException('Email already registered', {
+          errorCode: API_ERROR_CODES.EMAIL_ALREADY_REGISTERED,
+        });
+      }
+      throw error;
+    });
   }
 }
