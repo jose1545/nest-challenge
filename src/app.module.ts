@@ -1,8 +1,5 @@
 import { Module } from '@nestjs/common';
-import {
-  AuthenticationModule,
-  type Duration,
-} from '@nestjs/authentication';
+import { AuthenticationModule, type Duration } from '@nestjs/authentication';
 import { AuthorizationModule } from '@nestjs/authorization';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -13,6 +10,7 @@ import { JwtBearerAuthProvider } from './auth/jwt-bearer-auth.provider.js';
 import { AuthModule } from './auth/auth.module.js';
 import { UsersModule } from './users/users.module.js';
 import { MoviesModule } from './movies/movies.module.js';
+import { RateLimitModule } from './rate-limit/rate-limit.module.js';
 
 @Module({
   imports: [
@@ -31,7 +29,12 @@ import { MoviesModule } from './movies/movies.module.js';
         }
 
         //validar que esté definida la conexión a base de datos, si no no arrancar la app
-        for (const key of ['DB_HOST', 'DB_USERNAME', 'DB_PASSWORD', 'DB_NAME']) {
+        for (const key of [
+          'DB_HOST',
+          'DB_USERNAME',
+          'DB_PASSWORD',
+          'DB_NAME',
+        ]) {
           if (typeof config[key] !== 'string' || config[key].length === 0) {
             throw new Error(`${key} is required`);
           }
@@ -57,11 +60,35 @@ import { MoviesModule } from './movies/movies.module.js';
           );
         }
 
+        const swapiBaseUrl = config.SWAPI_BASE_URL;
+        if (
+          typeof swapiBaseUrl !== 'string' ||
+          swapiBaseUrl.trim().length === 0
+        ) {
+          throw new Error('SWAPI_BASE_URL is required');
+        }
+        let parsedSwapiBaseUrl: URL;
+        try {
+          parsedSwapiBaseUrl = new URL(swapiBaseUrl);
+        } catch {
+          throw new Error('SWAPI_BASE_URL must be a valid absolute URL');
+        }
+        if (
+          !['http:', 'https:'].includes(parsedSwapiBaseUrl.protocol) ||
+          parsedSwapiBaseUrl.search.length > 0 ||
+          parsedSwapiBaseUrl.hash.length > 0
+        ) {
+          throw new Error(
+            'SWAPI_BASE_URL must use HTTP or HTTPS and cannot include a query or fragment',
+          );
+        }
+
         return {
           ...config,
           PORT: appPort,
           DB_PORT: port,
           JWT_ACCESS_TOKEN_TTL: accessTokenTtl,
+          SWAPI_BASE_URL: swapiBaseUrl.trim().replace(/\/+$/, ''),
         };
       },
     }),
@@ -97,6 +124,7 @@ import { MoviesModule } from './movies/movies.module.js';
     }),
     UsersModule,
     AuthModule,
+    RateLimitModule,
     MoviesModule,
   ],
   controllers: [AppController],

@@ -23,6 +23,7 @@ import {
   ApiQuery,
   ApiResponse,
   ApiTags,
+  ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
 import { MoviePolicy } from './movie-policy.js';
 import { MoviesService } from './movies.service.js';
@@ -50,6 +51,7 @@ export class MoviesController {
   @Get()
   @Can(MoviePolicy, 'viewList')
   @ApiOperation({ summary: 'List movies (Regular or Admin)' })
+  @ApiTooManyRequestsResponse({ description: 'Límite de solicitudes excedido' })
   @ApiOkResponse({ type: MoviePageResponseDto })
   @ApiQuery({
     name: 'limit',
@@ -67,6 +69,7 @@ export class MoviesController {
   @Get(':id')
   @Can(MoviePolicy, 'viewDetails')
   @ApiOperation({ summary: 'Get a movie detail (Regular only)' })
+  @ApiTooManyRequestsResponse({ description: 'Límite de solicitudes excedido' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiOkResponse({ type: MovieResponseDto })
   @ApiNotFoundResponse({ description: 'Movie not found' })
@@ -77,6 +80,7 @@ export class MoviesController {
   @Post()
   @Can(MoviePolicy, 'create')
   @ApiOperation({ summary: 'Create a movie (Admin only)' })
+  @ApiTooManyRequestsResponse({ description: 'Límite de solicitudes excedido' })
   @ApiBody({
     schema: {
       type: 'object',
@@ -100,6 +104,7 @@ export class MoviesController {
   @Patch(':id')
   @Can(MoviePolicy, 'update')
   @ApiOperation({ summary: 'Update a movie (Admin only)' })
+  @ApiTooManyRequestsResponse({ description: 'Límite de solicitudes excedido' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiBody({
     schema: {
@@ -129,6 +134,7 @@ export class MoviesController {
   @Can(MoviePolicy, 'delete')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete a movie (Admin only)' })
+  @ApiTooManyRequestsResponse({ description: 'Límite de solicitudes excedido' })
   @ApiParam({ name: 'id', format: 'uuid' })
   @ApiNoContentResponse({ description: 'Movie deleted' })
   @ApiNotFoundResponse({ description: 'Movie not found' })
@@ -147,6 +153,7 @@ export class MovieSyncController {
   @Can(MoviePolicy, 'sync')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Synchronize films from SWAPI (Admin only)' })
+  @ApiTooManyRequestsResponse({ description: 'Límite de solicitudes excedido' })
   @ApiOkResponse({ type: MovieSyncResponseDto })
   @ApiResponse({ status: 502, description: 'SWAPI returned invalid data' })
   @ApiResponse({ status: 503, description: 'SWAPI is unavailable' })

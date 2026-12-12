@@ -3,36 +3,132 @@ import {
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { z } from 'zod';
 import { API_ERROR_CODES } from '../errors/api-error-codes.js';
 
-const swapiFilmSchema = z.object({
-  title: z.string().min(1),
-  episode_id: z.number().int().positive(),
-  opening_crawl: z.string(),
-  director: z.string(),
-  producer: z.string(),
-  release_date: z.iso.date(),
-  url: z.url(),
+const swapiFilmPropertiesSchema = z.object({
+  title: z.string().trim().min(1),
+  episode_id: z.number().int().positive().nullable().optional(),
+  opening_crawl: z.string().nullable().optional(),
+  director: z.string().nullable().optional(),
+  producer: z.string().nullable().optional(),
+  release_date: z.iso.date().nullable().optional(),
 });
 
-const swapiFilmsSchema = z.array(swapiFilmSchema);
+const swapiFilmsPageSchema = z.object({
+  message: z.literal('ok'),
+  next: z.url().nullable(),
+  results: z.array(
+    z.object({
+      url: z.url(),
+      properties: swapiFilmPropertiesSchema,
+    }),
+  ),
+});
 
-export type SwapiFilm = z.infer<typeof swapiFilmSchema>;
+export interface SwapiFilm {
+  title: string;
+  episode_id: number | null;
+  opening_crawl: string | null;
+  director: string | null;
+  producer: string | null;
+  release_date: string | null;
+  url: string;
+}
 
 @Injectable()
 export class SwapiClient {
+  constructor(private readonly config: ConfigService) {}
+
   /**
-   * Descarga y valida el catálogo de películas del proveedor SWAPI.
+   * Descarga y valida todas las páginas del catálogo v2 de SWAPI.
    *
-   * @returns Películas con la forma validada del contrato externo.
-   * @throws ServiceUnavailableException Si la solicitud falla o el proveedor responde con error.
-   * @throws BadGatewayException Si el cuerpo recibido no cumple el esquema esperado.
+   * @returns Películas normalizadas al formato interno de sincronización.
+   * @throws ServiceUnavailableException Si una solicitud falla o el proveedor responde con error.
+   * @throws BadGatewayException Si una página no cumple el esquema esperado.
    */
   async getFilms(): Promise<SwapiFilm[]> {
+    const baseUrl = this.config
+      .getOrThrow<string>('SWAPI_BASE_URL')
+      .replace(/\/+$/, '');
+    const films: SwapiFilm[] = [];
+    const visitedPages = new Set<string>();
+    let nextUrl: string | null = `${baseUrl}/films`;
+
+    while (nextUrl) {
+      if (visitedPages.has(nextUrl)) {
+        throw this.invalidResponse('SWAPI returned a repeated pagination URL');
+      }
+      visitedPages.add(nextUrl);
+
+      const page = await this.fetchFilmsPage(nextUrl);
+      films.push(
+        ...page.results.map(({ url, properties }) => ({
+          title: properties.title,
+          episode_id: properties.episode_id ?? null,
+          opening_crawl: properties.opening_crawl ?? null,
+          director: properties.director ?? null,
+          producer: properties.producer ?? null,
+          release_date: properties.release_date ?? null,
+          url,
+        })),
+      );
+
+      if (page.next) {
+        const next = new URL(page.next);
+        const current = new URL(page.responseUrl);
+        if (
+          next.origin !== current.origin ||
+          next.pathname !== current.pathname
+        ) {
+          throw this.invalidResponse(
+            'SWAPI returned an invalid pagination URL',
+          );
+        }
+        nextUrl = next.toString();
+      } else {
+        nextUrl = null;
+      }
+    }
+
+    const ids = films.map((film) => this.externalIdFromUrl(film.url));
+    if (new Set(ids).size !== ids.length) {
+      throw this.invalidResponse('SWAPI returned duplicate films');
+    }
+
+    return films;
+  }
+
+  /**
+   * Extrae el identificador numérico de la ruta de una película de SWAPI.
+   *
+   * @param url - URL externa de la película.
+   * @returns Identificador externo que se persiste para evitar duplicados.
+   * @throws BadGatewayException Si la URL no contiene un identificador numérico.
+   */
+  externalIdFromUrl(url: string): string {
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(url);
+    } catch {
+      throw this.invalidResponse('SWAPI returned an invalid film URL');
+    }
+
+    const segments = parsedUrl.pathname.split('/').filter(Boolean);
+    const id = segments.at(-1);
+    if (!id || !/^\d+$/.test(id)) {
+      throw this.invalidResponse('SWAPI returned an invalid film URL');
+    }
+    return id;
+  }
+
+  private async fetchFilmsPage(
+    url: string,
+  ): Promise<z.infer<typeof swapiFilmsPageSchema> & { responseUrl: string }> {
     let response: Response;
     try {
-      response = await fetch('https://swapi.info/api/films', {
+      response = await fetch(url, {
         signal: AbortSignal.timeout(10_000),
         headers: { accept: 'application/json' },
       });
@@ -59,38 +155,14 @@ export class SwapiClient {
       });
     }
 
-    const parsed = swapiFilmsSchema.safeParse(payload);
-    if (!parsed.success) {
-      throw new BadGatewayException('SWAPI returned invalid data', {
-        errorCode: API_ERROR_CODES.SWAPI_INVALID_RESPONSE,
-      });
-    }
-
-    const ids = parsed.data.map((film) => this.externalIdFromUrl(film.url));
-    if (new Set(ids).size !== ids.length) {
-      throw new BadGatewayException('SWAPI returned duplicate films', {
-        errorCode: API_ERROR_CODES.SWAPI_INVALID_RESPONSE,
-      });
-    }
-
-    return parsed.data;
+    const parsed = swapiFilmsPageSchema.safeParse(payload);
+    if (!parsed.success) throw this.invalidResponse();
+    return { ...parsed.data, responseUrl: response.url || url };
   }
 
-  /**
-   * Extrae el identificador numérico de la ruta de una película de SWAPI.
-   *
-   * @param url - URL externa de la película.
-   * @returns Identificador externo que se persiste para evitar duplicados.
-   * @throws BadGatewayException Si la URL no contiene un identificador numérico.
-   */
-  externalIdFromUrl(url: string): string {
-    const segments = new URL(url).pathname.split('/').filter(Boolean);
-    const id = segments.at(-1);
-    if (!id || !/^\d+$/.test(id)) {
-      throw new BadGatewayException('SWAPI returned an invalid film URL', {
-        errorCode: API_ERROR_CODES.SWAPI_INVALID_RESPONSE,
-      });
-    }
-    return id;
+  private invalidResponse(message = 'SWAPI returned invalid data') {
+    return new BadGatewayException(message, {
+      errorCode: API_ERROR_CODES.SWAPI_INVALID_RESPONSE,
+    });
   }
 }

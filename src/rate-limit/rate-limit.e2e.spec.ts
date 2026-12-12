@@ -1,0 +1,111 @@
+import { Controller, Get, type INestApplication } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+import request from 'supertest';
+import { AuthController } from '../auth/auth.controller.js';
+import { AuthService } from '../auth/auth.service.js';
+import { ApiExceptionFilter } from '../errors/api-exception.filter.js';
+import { RateLimitModule } from './rate-limit.module.js';
+
+@Controller('probe')
+class ProbeController {
+  @Get('one')
+  one() {
+    return { ok: true };
+  }
+
+  @Get('two')
+  two() {
+    return { ok: true };
+  }
+}
+
+describe('RateLimitModule', () => {
+  const auth = {
+    login: vi.fn().mockResolvedValue({ ok: true }),
+    signUp: vi.fn().mockResolvedValue({ ok: true }),
+  };
+  let app: INestApplication;
+
+  beforeAll(async () => {
+    const testingModule = await Test.createTestingModule({
+      imports: [RateLimitModule],
+      controllers: [AuthController, ProbeController],
+      providers: [{ provide: AuthService, useValue: auth }],
+    }).compile();
+    app = testingModule.createNestApplication();
+    app.useGlobalFilters(new ApiExceptionFilter());
+    await app.init();
+  });
+
+  afterAll(async () => app.close());
+
+  it('rate limits public login and returns the standardized 429 body', async () => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await request(app.getHttpServer())
+        .post('/auth/login')
+        .set('x-forwarded-for', '198.51.100.11')
+        .send({});
+    }
+
+    const response = await request(app.getHttpServer())
+      .post('/auth/login')
+      .set('x-forwarded-for', '198.51.100.11')
+      .send({});
+
+    expect(response.status).toBe(429);
+    expect(response.body).toEqual(
+      expect.objectContaining({
+        statusCode: 429,
+        errorCode: 'too_many_requests',
+      }),
+    );
+  });
+
+  it('applies a separate registration limit per client IP', async () => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await request(app.getHttpServer())
+        .post('/auth/sign-up')
+        .set('x-forwarded-for', '198.51.100.12')
+        .send({});
+    }
+
+    const blockedResponse = await request(app.getHttpServer())
+      .post('/auth/sign-up')
+      .set('x-forwarded-for', '198.51.100.12')
+      .send({});
+    const otherIpResponse = await request(app.getHttpServer())
+      .post('/auth/sign-up')
+      .set('x-forwarded-for', '198.51.100.13')
+      .send({});
+
+    expect(blockedResponse.status).toBe(429);
+    expect(otherIpResponse.status).toBe(201);
+  });
+
+  it('shares the global limit across routes for the same client IP', async () => {
+    for (let attempt = 0; attempt < 120; attempt++) {
+      const path = attempt % 2 === 0 ? '/probe/one' : '/probe/two';
+      await request(app.getHttpServer())
+        .get(path)
+        .set('x-forwarded-for', '198.51.100.14');
+    }
+
+    const response = await request(app.getHttpServer())
+      .get('/probe/two')
+      .set('x-forwarded-for', '198.51.100.14');
+    expect(response.status).toBe(429);
+  });
+
+  it('documents 429 responses for the public authentication routes', () => {
+    const document = SwaggerModule.createDocument(
+      app,
+      new DocumentBuilder().setTitle('Test API').setVersion('1').build(),
+    );
+
+    expect(document.paths['/auth/login']?.post?.responses['429']).toBeDefined();
+    expect(
+      document.paths['/auth/sign-up']?.post?.responses['429'],
+    ).toBeDefined();
+  });
+});

@@ -1,5 +1,6 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { Public } from '@nestjs/authentication';
+import { Throttle } from '@nestjs/throttler';
 import { AuthService } from './auth.service.js';
 import {
   ApiBadRequestResponse,
@@ -9,10 +10,12 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { PublicUser } from './public-user.interface.js';
 import type { LoginResponse } from './login-response.interface.js';
+import { RATE_LIMIT_POLICIES } from '../rate-limit/rate-limit.constants.js';
 import {
   loginSchema,
   signUpSchema,
@@ -27,6 +30,8 @@ export class AuthController {
 
   @Public()
   @Post('sign-up')
+  @Throttle({ signup: RATE_LIMIT_POLICIES.signup })
+  @ApiTooManyRequestsResponse({ description: 'Límite de registros excedido' })
   @ApiOperation({ summary: 'Registrar un usuario Regular' })
   @ApiBody({
     schema: {
@@ -66,6 +71,8 @@ export class AuthController {
 
   @Public()
   @Post('login')
+  @Throttle({ login: RATE_LIMIT_POLICIES.login })
+  @ApiTooManyRequestsResponse({ description: 'Límite de intentos excedido' })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Iniciar sesión y obtener un access token' })
   @ApiBody({

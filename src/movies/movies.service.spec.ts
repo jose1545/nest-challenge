@@ -58,7 +58,7 @@ describe('MoviesService', () => {
         director: 'George Lucas',
         producer: 'Gary Kurtz',
         release_date: '1977-05-25',
-        url: 'https://swapi.info/api/films/1/',
+        url: 'https://www.swapi.tech/api/films/1',
       },
     ]);
     swapi.externalIdFromUrl.mockReturnValue('1');
