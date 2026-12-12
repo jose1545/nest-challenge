@@ -45,7 +45,8 @@ describe('RateLimitModule', () => {
       await request(app.getHttpServer())
         .post('/auth/login')
         .set('x-forwarded-for', '198.51.100.11')
-        .send({});
+        .send({})
+        .expect(200);
     }
 
     const response = await request(app.getHttpServer())
@@ -67,7 +68,8 @@ describe('RateLimitModule', () => {
       await request(app.getHttpServer())
         .post('/auth/sign-up')
         .set('x-forwarded-for', '198.51.100.12')
-        .send({});
+        .send({})
+        .expect(201);
     }
 
     const blockedResponse = await request(app.getHttpServer())
@@ -88,13 +90,47 @@ describe('RateLimitModule', () => {
       const path = attempt % 2 === 0 ? '/probe/one' : '/probe/two';
       await request(app.getHttpServer())
         .get(path)
-        .set('x-forwarded-for', '198.51.100.14');
+        .set('x-forwarded-for', '198.51.100.14')
+        .expect(200);
     }
 
     const response = await request(app.getHttpServer())
       .get('/probe/two')
       .set('x-forwarded-for', '198.51.100.14');
     expect(response.status).toBe(429);
+  });
+
+  it('does not apply authentication limits to other routes or to each other', async () => {
+    const server = app.getHttpServer();
+    const ip = '198.51.100.15';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await request(server)
+        .post('/auth/sign-up')
+        .set('x-forwarded-for', ip)
+        .send({})
+        .expect(201);
+    }
+    await request(server)
+      .post('/auth/sign-up')
+      .set('x-forwarded-for', ip)
+      .send({})
+      .expect(429);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await request(server)
+        .post('/auth/login')
+        .set('x-forwarded-for', ip)
+        .send({})
+        .expect(200);
+    }
+    await request(server)
+      .post('/auth/login')
+      .set('x-forwarded-for', ip)
+      .send({})
+      .expect(429);
+    await request(server)
+      .get('/probe/one')
+      .set('x-forwarded-for', ip)
+      .expect(200);
   });
 
   it('documents 429 responses for the public authentication routes', () => {

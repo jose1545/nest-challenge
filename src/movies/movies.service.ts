@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { MoreThan, Repository } from 'typeorm';
+import { ILike, MoreThan, Repository } from 'typeorm';
 import { Movie } from './movie.entity.js';
 import { MovieSource } from './movie-source.enum.js';
 import type {
@@ -27,7 +27,16 @@ export class MoviesService {
    */
   async list(query: ListMoviesQuery) {
     const rows = await this.movies.find({
-      where: query.cursor ? { id: MoreThan(query.cursor) } : {},
+      where: {
+        ...(query.cursor ? { id: MoreThan(query.cursor) } : {}),
+        ...(query.title
+          ? { title: ILike(this.containsPattern(query.title)) }
+          : {}),
+        ...(query.director
+          ? { director: ILike(this.containsPattern(query.director)) }
+          : {}),
+        ...(query.source ? { source: query.source } : {}),
+      },
       order: { id: 'ASC' },
       take: query.limit + 1,
     });
@@ -37,6 +46,11 @@ export class MoviesService {
       items: items.map((movie) => this.toResponse(movie)),
       nextCursor: hasMore ? items.at(-1)!.id : null,
     };
+  }
+
+  // PostgreSQL usa la barra inversa como escape predeterminado de LIKE/ILIKE.
+  private containsPattern(value: string): string {
+    return `%${value.replace(/[\\%_]/g, '\\$&')}%`;
   }
 
   /**

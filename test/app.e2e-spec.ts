@@ -184,6 +184,51 @@ describe('HTTP integration (in-memory persistence)', () => {
       .expect(400);
     expect(movies.list).not.toHaveBeenCalled();
   });
+  it.each(['regular', 'admin'])(
+    'accepts normalized combined filters for %s',
+    async (role) => {
+      movies.list.mockResolvedValue({ items: [], nextCursor: null });
+      await request(app.getHttpServer())
+        .get('/movies')
+        .query({
+          title: ' Hope ',
+          director: ' Lucas ',
+          source: 'swapi',
+          cursor: id,
+          limit: 2,
+        })
+        .auth(role === 'regular' ? regularToken : adminToken, {
+          type: 'bearer',
+        })
+        .expect(200)
+        .expect({ items: [], nextCursor: null });
+      expect(movies.list).toHaveBeenCalledWith({
+        title: 'Hope',
+        director: 'Lucas',
+        source: 'swapi',
+        cursor: id,
+        limit: 2,
+      });
+    },
+  );
+
+  it.each([
+    'title=',
+    'director=%20',
+    'source=other',
+    'title=a&title=b',
+    'director=a&director=b',
+    'source=manual&source=swapi',
+    `title=${'a'.repeat(256)}`,
+  ])('rejects invalid filters: %s', async (query) => {
+    const response = await request(app.getHttpServer())
+      .get(`/movies?${query}`)
+      .auth(regularToken, { type: 'bearer' })
+      .expect(400);
+    expect(response.body.errorCode).toBe('validation_failed');
+    expect(movies.list).not.toHaveBeenCalled();
+  });
+
   it('forbids regular users from creating movies', async () => {
     await request(app.getHttpServer())
       .post('/movies')

@@ -111,6 +111,22 @@ Un Admin puede disparar el mismo proceso con `POST /admin/movies/sync`. Responde
 
 `waitForCompletion` evita solapar turnos del cron en una instancia. 
 
+## Búsqueda y filtros de películas
+
+`GET /movies` permite combinar `title`, `director` y `source` con `limit` y `cursor`.
+Título y director buscan coincidencias parciales sin distinguir mayúsculas; se
+recortan espacios exteriores y se requieren entre 1 y 255 caracteres. `%`, `_` y
+`\` se interpretan literalmente, no como comodines. `source` acepta exactamente
+`manual` o `swapi`. Todos los filtros se combinan mediante AND; un director nulo
+no coincide con un filtro de director. No hay búsqueda por relevancia ni
+normalización de acentos.
+
+Ejemplo: `/movies?title=hope&director=lucas&source=swapi&limit=10`.
+El orden sigue siendo UUID ascendente. Para continuar, enviar los mismos filtros
+y el `nextCursor` recibido como `cursor`. Sin coincidencias, la respuesta es
+`{"items":[],"nextCursor":null}`. Los valores vacíos, repetidos o inválidos reciben
+HTTP 400 con `validation_failed`. Regular y Admin pueden usar estos filtros.
+
 ## Configuración
 
 | Variable | Requerida | Descripción |

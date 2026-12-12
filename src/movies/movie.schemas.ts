@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MovieSource } from './movie-source.enum.js';
 
 const movieFields = {
   title: z.string().trim().min(1).max(255),
@@ -29,6 +30,9 @@ export const updateMovieSchema = z
 export const movieIdSchema = z.uuid();
 
 export const listMoviesQuerySchema = z.strictObject({
+  title: z.string().trim().min(1).max(255).optional(),
+  director: z.string().trim().min(1).max(255).optional(),
+  source: z.enum(MovieSource).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   cursor: z.uuid().optional(),
 });

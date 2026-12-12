@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { Can } from '@nestjs/authorization';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiBody,
   ApiCreatedResponse,
@@ -25,6 +26,7 @@ import {
   ApiTags,
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
+import { MovieSource } from './movie-source.enum.js';
 import { MoviePolicy } from './movie-policy.js';
 import { MoviesService } from './movies.service.js';
 import {
@@ -62,6 +64,34 @@ export class MoviesController {
     example: 20,
   })
   @ApiQuery({ name: 'cursor', required: false, type: String, format: 'uuid' })
+  @ApiQuery({
+    name: 'title',
+    required: false,
+    type: String,
+    minLength: 1,
+    maxLength: 255,
+    description:
+      'Título parcial, sin distinguir mayúsculas. Se recortan espacios exteriores; %, _ y barra inversa son literales.',
+  })
+  @ApiQuery({
+    name: 'director',
+    required: false,
+    type: String,
+    minLength: 1,
+    maxLength: 255,
+    description:
+      'Director parcial, sin distinguir mayúsculas. Se combina con los demás filtros mediante AND.',
+  })
+  @ApiQuery({
+    name: 'source',
+    required: false,
+    enum: MovieSource,
+    description:
+      'Origen exacto. Reenviar los mismos filtros al continuar con cursor.',
+  })
+  @ApiBadRequestResponse({
+    description: 'Filtros o paginación inválidos (validation_failed).',
+  })
   list(@Query({ schema: listMoviesQuerySchema }) query: ListMoviesQuery) {
     return this.movies.list(query);
   }
