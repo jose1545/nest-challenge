@@ -108,6 +108,7 @@ export class MoviesService {
    * @returns La cantidad de registros recibidos y sincronizados.
    */
   async syncFromSwapi(): Promise<{ syncedCount: number }> {
+    console.log('Syncing movies from SWAPI...');
     const films = await this.swapi.getFilms();
     const entities = films.map((film) => ({
       id: randomUUID(),

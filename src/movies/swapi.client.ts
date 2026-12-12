@@ -42,20 +42,23 @@ export class SwapiClient {
   constructor(private readonly config: ConfigService) {}
 
   /**
-   * Descarga y valida todas las páginas del catálogo v2 de SWAPI.
+   * Descarga y valida todas las páginas del catálogo de Swapi.
    *
    * @returns Películas normalizadas al formato interno de sincronización.
    * @throws ServiceUnavailableException Si una solicitud falla o el proveedor responde con error.
    * @throws BadGatewayException Si una página no cumple el esquema esperado.
    */
   async getFilms(): Promise<SwapiFilm[]> {
+    // Normaliza la URL base para construir el endpoint de películas sin barras duplicadas.
     const baseUrl = this.config
       .getOrThrow<string>('SWAPI_BASE_URL')
       .replace(/\/+$/, '');
     const films: SwapiFilm[] = [];
+    // Evita ciclos si el proveedor repite una URL de paginación.
     const visitedPages = new Set<string>();
     let nextUrl: string | null = `${baseUrl}/films`;
 
+    // Descarga todas las páginas antes de devolver el catálogo.
     while (nextUrl) {
       if (visitedPages.has(nextUrl)) {
         throw this.invalidResponse('SWAPI returned a repeated pagination URL');
@@ -63,6 +66,7 @@ export class SwapiClient {
       visitedPages.add(nextUrl);
 
       const page = await this.fetchFilmsPage(nextUrl);
+      // Convierte las propiedades de SWAPI al formato interno y completa con null los campos opcionales.
       films.push(
         ...page.results.map(({ url, properties }) => ({
           title: properties.title,
@@ -76,6 +80,7 @@ export class SwapiClient {
       );
 
       if (page.next) {
+        // Solo se siguen enlaces que apuntan al mismo endpoint; así evitamos consultar otra ruta u host.
         const next = new URL(page.next);
         const current = new URL(page.responseUrl);
         if (
@@ -92,6 +97,7 @@ export class SwapiClient {
       }
     }
 
+    // Comprueba que cada película tenga un ID externo válido y único en todo el catálogo recibido.
     const ids = films.map((film) => this.externalIdFromUrl(film.url));
     if (new Set(ids).size !== ids.length) {
       throw this.invalidResponse('SWAPI returned duplicate films');
@@ -101,11 +107,11 @@ export class SwapiClient {
   }
 
   /**
-   * Extrae el identificador numérico de la ruta de una película de SWAPI.
+   * Extrae el id de la ruta de una película de SWAPI.
    *
    * @param url - URL externa de la película.
    * @returns Identificador externo que se persiste para evitar duplicados.
-   * @throws BadGatewayException Si la URL no contiene un identificador numérico.
+   * @throws BadGatewayException Si la URL no contiene un id.
    */
   externalIdFromUrl(url: string): string {
     let parsedUrl: URL;
