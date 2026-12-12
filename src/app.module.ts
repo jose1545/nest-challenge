@@ -19,6 +19,12 @@ import { RateLimitModule } from './rate-limit/rate-limit.module.js';
       validate: (config: Record<string, unknown>) => {
         const port = Number(config.DB_PORT);
         const appPort = Number(config.PORT ?? 3000);
+        const proxyHops = Number(config.TRUST_PROXY_HOPS ?? 0);
+        if (!Number.isInteger(proxyHops) || proxyHops < 0 || proxyHops > 5) {
+          throw new Error(
+            'TRUST_PROXY_HOPS must be an integer between 0 and 5',
+          );
+        }
 
         //validar que haya un puerto valido para la base de datos y para la app
         if (!Number.isInteger(port) || port < 1 || port > 65535) {

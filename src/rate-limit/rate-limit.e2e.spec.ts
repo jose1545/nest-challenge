@@ -28,6 +28,7 @@ describe('RateLimitModule', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
+    vi.stubEnv('TRUST_PROXY_HOPS', '1');
     const testingModule = await Test.createTestingModule({
       imports: [RateLimitModule],
       controllers: [AuthController, ProbeController],
@@ -38,7 +39,10 @@ describe('RateLimitModule', () => {
     await app.init();
   });
 
-  afterAll(async () => app.close());
+  afterAll(async () => {
+    await app.close();
+    vi.unstubAllEnvs();
+  });
 
   it('rate limits public login and returns the standardized 429 body', async () => {
     for (let attempt = 0; attempt < 5; attempt++) {

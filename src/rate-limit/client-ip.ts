@@ -7,7 +7,7 @@ import { normalizeIp } from '@nestjs/throttler';
  * @param request - Solicitud HTTP recibida por el guard.
  * @returns IP normalizada del cliente o la IP de la conexión como fallback.
  */
-export function getClientIp(request: unknown): string {
+export function getClientIp(request: unknown, trustedProxyHops = 0): string {
   if (typeof request !== 'object' || request === null) return 'unknown';
 
   const req = request as {
@@ -18,7 +18,12 @@ export function getClientIp(request: unknown): string {
   const forwardedValue = Array.isArray(forwardedFor)
     ? forwardedFor[0]
     : forwardedFor;
-  const forwardedIp = forwardedValue?.split(',')[0]?.trim();
+  // Solo confía en saltos del proxy configurado, nunca en la primera IP aportada por el cliente.
+  const forwardedIps = forwardedValue?.split(',').map((ip) => ip.trim());
+  const forwardedIp =
+    trustedProxyHops > 0 && forwardedIps
+      ? forwardedIps[forwardedIps.length - trustedProxyHops]
+      : undefined;
 
   if (forwardedIp && isIP(forwardedIp)) {
     return normalizeIp(forwardedIp);

@@ -1,0 +1,12 @@
+**
+!package.json
+!package-lock.json
+!nest-cli.json
+!tsconfig.json
+!tsconfig.build.json
+!src/
+!src/**
+!docker/
+!docker/entrypoint.sh
+!Dockerfile
+src/**/*.spec.ts

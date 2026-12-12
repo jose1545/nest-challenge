@@ -8,6 +8,8 @@ import { validationExceptionFactory } from './errors/validation-exception.factor
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  app.enableShutdownHooks();
+  app.getHttpAdapter().getInstance().disable('x-powered-by');
   app.useGlobalPipes(
     new StandardSchemaValidationPipe({
       exceptionFactory: validationExceptionFactory,
@@ -26,9 +28,9 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('docs', app, document, {
     jsonDocumentUrl: 'docs-json',
-    swaggerOptions: { persistAuthorization: true },
+    swaggerOptions: { persistAuthorization: false },
   });
   const config = app.get(ConfigService);
-  await app.listen(config.getOrThrow<number>('PORT'));
+  await app.listen(config.getOrThrow<number>('PORT'), '0.0.0.0');
 }
 await bootstrap();

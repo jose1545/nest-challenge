@@ -25,7 +25,8 @@ import { AuthController } from '../auth/auth.controller.js';
             context.getHandler() !== AuthController.prototype.signUp,
         },
       ],
-      getTracker: (request) => getClientIp(request),
+      getTracker: (request) =>
+        getClientIp(request, Number(process.env.TRUST_PROXY_HOPS ?? 0)),
       generateKey: (context, tracker, throttlerName) => {
         if (throttlerName === 'default') return `global:${tracker}`;
         return `${context.getClass().name}:${context.getHandler().name}:${throttlerName}:${tracker}`;
